@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskManager - Secure & Simple</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-gray-50 font-sans text-gray-900">
+  <div id="app"></div>
+
+  <script>
+    // State Management
+    let user = null;
+    let tasks = [];
+    let currentView = 'login'; // 'login', 'register', 'dashboard'
+
+    function render() {
+      const app = document.getElementById('app');
+      if (currentView === 'login') app.innerHTML = renderLogin();
+      else if (currentView === 'register') app.innerHTML = renderRegister();
+      else app.innerHTML = renderDashboard();
+      lucide.createIcons();
+    }
+
+    function renderLogin() {
+      return `
+        <div class="flex items-center justify-center min-h-screen p-4">
+          <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-md border border-gray-100">
+            <h1 class="text-2xl font-bold text-center mb-6 text-blue-600 font-bold uppercase tracking-wider">Login</h1>
+            <input id="email" type="email" placeholder="Email" class="w-full mb-4 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            <input id="pass" type="password" placeholder="Password" class="w-full mb-6 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            <button onclick="login()" class="w-full bg-blue-600 text-white py-2 rounded-lg font-bold hover:bg-blue-700 transition">Login</button>
+            <p class="text-center mt-4 text-sm">No account? <a href="#" onclick="setView('register')" class="text-blue-600 font-medium">Register</a></p>
+          </div>
+        </div>`;
+    }
+
+    function renderRegister() {
+      return `
+        <div class="flex items-center justify-center min-h-screen p-4">
+          <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-md border border-gray-100">
+            <h1 class="text-2xl font-bold text-center mb-6 text-green-600 font-bold uppercase tracking-wider">Register</h1>
+            <input id="remail" type="email" placeholder="Email" class="w-full mb-4 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 outline-none">
+            <input id="rpass" type="password" placeholder="Password" class="w-full mb-6 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 outline-none">
+            <button onclick="register()" class="w-full bg-green-600 text-white py-2 rounded-lg font-bold hover:bg-green-700 transition">Register</button>
+            <p class="text-center mt-4 text-sm">Already have an account? <a href="#" onclick="setView('login')" class="text-green-600 font-medium">Login</a></p>
+          </div>
+        </div>`;
+    }
+
+    function renderDashboard() {
+      return `
+        <div class="min-h-screen flex flex-col">
+          <nav class="bg-white border-b px-6 py-4 flex justify-between items-center shadow-sm">
+            <div class="flex items-center gap-4">
+              <h1 class="text-xl font-black text-blue-600 uppercase tracking-tighter">TaskManager</h1>
+              <span class="bg-amber-100 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-tighter border border-amber-200">Local Mode</span>
+            </div>
+            <button onclick="logout()" class="text-red-500 hover:bg-red-50 p-2 rounded-lg transition"><i data-lucide="log-out"></i></button>
+          </nav>
+          <main class="flex-1 p-6 max-w-6xl mx-auto w-full">
+            <div class="flex justify-between items-center mb-8 gap-4">
+              <input oninput="fetchTasks(this.value)" placeholder="Search tasks..." class="flex-1 max-w-md px-4 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+              <button onclick="addTask()" class="bg-blue-600 text-white px-6 py-2 rounded-xl font-bold shadow-md hover:bg-blue-700 transition flex items-center gap-2"><i data-lucide="plus"></i> Add Task</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              ${tasks.map(t => `
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition group">
+                  <div class="flex justify-between items-start mb-4">
+                    <h3 class="font-bold text-lg group-hover:text-blue-600 transition">${t.title}</h3>
+                    <button onclick="deleteTask('${t.id}')" class="text-gray-400 hover:text-red-500 transition"><i data-lucide="trash-2" size="16"></i></button>
+                  </div>
+                  <p class="text-gray-600 text-sm mb-4 line-clamp-3">${t.description}</p>
+                  <div class="flex justify-between items-center text-xs font-bold uppercase tracking-widest text-gray-400">
+                    <span>${new Date(t.createdAt).toLocaleDateString()}</span>
+                    <span class="bg-blue-50 text-blue-600 px-2 py-1 rounded-md">${t.status}</span>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </main>
+        </div>`;
+    }
+
+    // Robustness Layer (Mock Mode Fallback)
+    const IS_MOCK_MODE = true; // Required due to environment restrictions
+
+    // UI Utilities
+    function showNotification(msg, type = 'blue') {
+      const toast = document.createElement('div');
+      toast.className = `fixed bottom-4 right-4 bg-${type}-600 text-white px-6 py-3 rounded-xl shadow-2xl z-50 animate-bounce`;
+      toast.innerText = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    async function apiFetch(url, options = {}) {
+      if (IS_MOCK_MODE) {
+        // Simulate network latency for a realistic feel
+        await new Promise(r => setTimeout(r, 300));
+        return mockApi(url, options);
+      }
+      try {
+        const res = await fetch(url, options);
+        return res;
+      } catch (e) {
+        console.warn("Server unreachable, falling back to Mock Mode");
+        return mockApi(url, options);
+      }
+    }
+
+    function mockApi(url, options) {
+      const db = JSON.parse(localStorage.getItem('mock_db') || '{"users":[],"tasks":[]}');
+      const urlObj = new URL(url, 'http://localhost');
+      const method = options.method || 'GET';
+      const body = options.body ? JSON.parse(options.body) : {};
+
+      if (url.includes('/api/auth/login')) {
+        const userFound = db.users.find(u => u.email === body.email && u.password === body.password);
+        if (userFound) { 
+          localStorage.setItem('logged_in_user', JSON.stringify(userFound)); 
+          return { ok: true, json: () => ({ message: 'Logged in successfully' }) }; 
+        }
+        return { ok: false, status: 401, json: () => ({ error: 'Invalid credentials' }) };
+      }
+      
+      if (url.includes('/api/auth/register')) {
+        if (db.users.find(u => u.email === body.email)) {
+          return { ok: false, status: 400, json: () => ({ error: 'User already exists' }) };
+        }
+        const newUser = { id: Math.random().toString(36).substr(2, 9), ...body };
+        db.users.push(newUser);
+        localStorage.setItem('mock_db', JSON.stringify(db));
+        return { ok: true, json: () => ({ message: 'Registration successful' }) };
+      }
+
+      if (url.includes('/api/tasks')) {
+        const currentUser = JSON.parse(localStorage.getItem('logged_in_user'));
+        if (!currentUser) return { ok: false, status: 401 };
+        
+        if (method === 'GET') {
+          let tasks = db.tasks.filter(t => t.userId === currentUser.id);
+          const search = urlObj.searchParams.get('search');
+          if (search) tasks = tasks.filter(t => t.title.toLowerCase().includes(search.toLowerCase()) || (t.description && t.description.toLowerCase().includes(search.toLowerCase())));
+          return { ok: true, json: () => tasks };
+        }
+        
+        if (method === 'POST') {
+          const task = { 
+            id: Math.random().toString(36).substr(2, 9), 
+            userId: currentUser.id, 
+            title: body.title, 
+            description: body.description || '', 
+            status: body.status || 'pending', 
+            createdAt: new Date().toISOString() 
+          };
+          db.tasks.push(task);
+          localStorage.setItem('mock_db', JSON.stringify(db));
+          return { ok: true, json: () => task };
+        }
+        
+        if (method === 'DELETE') {
+          const id = url.split('/').pop();
+          db.tasks = db.tasks.filter(t => t.id !== id);
+          localStorage.setItem('mock_db', JSON.stringify(db));
+          return { ok: true, json: () => ({ message: 'Task deleted' }) };
+        }
+      }
+      
+      if (url.includes('/api/auth/logout')) {
+        return { ok: true, json: () => ({ message: 'Logged out' }) };
+      }
+
+      return { ok: false, status: 404 };
+    }
+
+    // Actions
+    function setView(v) { currentView = v; render(); }
+
+    async function login() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('pass').value;
+      if (!email || !password) return showNotification('Please fill all fields', 'red');
+      
+      const res = await apiFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      if (res.ok) { 
+        setView('dashboard'); 
+        fetchTasks(); 
+        showNotification('Welcome back!');
+      } else {
+        showNotification('Invalid email or password', 'red');
+      }
+    }
+
+    async function register() {
+      const email = document.getElementById('remail').value;
+      const password = document.getElementById('rpass').value;
+      if (!email || !password) return showNotification('Please fill all fields', 'red');
+
+      const res = await apiFetch('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) });
+      if (res.ok) { 
+        showNotification('Registration successful! Please login.', 'green'); 
+        setView('login'); 
+      } else {
+        const err = await res.json();
+        showNotification(err.error || 'Registration failed', 'red');
+      }
+    }
+
+    async function fetchTasks(search = '') {
+      const res = await apiFetch('/api/tasks?search=' + search);
+      if (res.ok) { 
+        tasks = await res.json(); 
+        render(); 
+      } else if (res.status === 401) {
+        setView('login');
+      }
+    }
+
+    async function addTask() {
+      const title = prompt('Task Title:');
+      if (!title) return;
+      const description = prompt('Description:');
+      const res = await apiFetch('/api/tasks', { method: 'POST', body: JSON.stringify({ title, description, status: 'pending' }) });
+      if (res.ok) {
+        showNotification('Task added!');
+        fetchTasks();
+      }
+    }
+
+    async function deleteTask(id) {
+      if (!confirm('Delete this task?')) return;
+      const res = await apiFetch('/api/tasks/' + id, { method: 'DELETE' });
+      if (res.ok) {
+        showNotification('Task deleted', 'gray');
+        fetchTasks();
+      }
+    }
+
+    async function logout() {
+      await apiFetch('/api/auth/logout');
+      localStorage.removeItem('logged_in_user');
+      showNotification('Logged out');
+      setView('login');
+    }
+
+    render();
+  </script>
+</body>
+</html>
